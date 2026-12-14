@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matter QR Scanner — Aqara · Eve · IKEA</title>
+<style>
+  :root {
+    --bg: #0f141b; --panel: #171f2a; --panel2: #1d2735; --border: #2a3648;
+    --text: #e6edf5; --muted: #8fa1b5; --accent: #4da3ff; --accent2: #2f7fe0;
+    --danger: #ff6b6b; --ok: #4cd07d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 20px 60px; display: grid; gap: 16px; }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  h2 { margin: 0 0 12px; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  button, .btn { background: var(--accent2); color: #fff; border: 0; border-radius: 7px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
+  button:hover { background: var(--accent); }
+  button.secondary { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
+  button.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  select, input[type=text], textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 14px; }
+  textarea { font-family: ui-monospace, monospace; min-height: 64px; resize: vertical; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row > * { flex: 1 1 auto; }
+  #video { width: 100%; max-height: 320px; background: #000; border-radius: 8px; display: none; }
+  #scanStatus { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  #scanStatus.ok { color: var(--ok); }
+  #scanStatus.err { color: var(--danger); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .field { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .field .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .field .v { font-size: 15px; margin-top: 2px; word-break: break-all; font-family: ui-monospace, monospace; }
+  .field .v.big { font-size: 22px; font-weight: 600; color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  td select { padding: 5px 6px; font-size: 12px; }
+  .mono { font-family: ui-monospace, monospace; }
+  .hidden-codes .codeval { filter: blur(6px); }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  .note { font-size: 12px; color: var(--muted); }
+  .pill { display: inline-block; background: var(--panel2); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Matter QR Scanner</h1>
+  <p>Scans Matter onboarding QR codes and shows the manual pairing code, vendor/product IDs, discriminator and passcode.
+     100% offline: everything runs locally in your browser — no network requests, no tracking. Data is kept only in this browser's localStorage until you export it.</p>
+</header>
+<main>
+  <section id="scanSection">
+    <h2>1 · Scan a Matter QR code</h2>
+    <div class="row">
+      <button id="btnStartCam">Start camera</button>
+      <button id="btnStopCam" class="secondary" disabled>Stop camera</button>
+      <label class="btn secondary" style="flex:0 0 auto;cursor:pointer">Scan image file<input type="file" id="fileInput" accept="image/*" hidden></label>
+    </div>
+    <video id="video" playsinline muted></video>
+    <div id="scanStatus"></div>
+    <label for="manualInput">…or paste the QR text (MT:…) or an 11/21-digit manual pairing code</label>
+    <div class="row">
+      <textarea id="manualInput" placeholder="MT:..."></textarea>
+      <button id="btnDecodeText" style="flex:0 0 auto">Decode</button>
+    </div>
+  </section>
+
+  <section id="resultSection" hidden>
+    <h2>2 · Decoded Matter code</h2>
+    <div class="grid" id="resultGrid"></div>
+    <div class="row" style="margin-top:12px">
+      <div style="flex:1 1 200px"><label for="selVendor">Manufacturer (auto-detected from Vendor ID; adjust if needed)</label><select id="selVendor"></select></div>
+      <div style="flex:1 1 200px"><label for="selDevice">Device (auto-detected from Product ID; adjust if needed)</label><select id="selDevice"></select></div>
+      <div style="flex:1 1 200px"><label for="inpNotes">Notes (optional)</label><input type="text" id="inpNotes" placeholder="e.g. living room"></div>
+      <button id="btnAdd" style="flex:0 0 auto; align-self: end; margin-top: 10px;">Add to inventory</button>
+    </div>
+  </section>
+
+  <section id="inventorySection">
+    <h2>3 · Inventory</h2>
+    <div class="toolbar">
+      <button id="btnExport">Export CSV</button>
+      <button id="btnClear" class="danger">Clear all</button>
+      <label class="note" style="margin:0"><input type="checkbox" id="chkMask"> Mask pairing codes</label>
+      <span class="note" id="invCount"></span>
+    </div>
+    <div style="overflow-x:auto">
+    <table id="invTable">
+      <thead><tr>
+        <th>Scanned</th><th>Manufacturer</th><th>Device</th><th>Manual code (11-digit)</th><th>QR payload</th><th>Disc</th><th>Passcode</th><th>VID / PID</th><th>Notes</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    </div>
+    <p class="note" id="emptyNote">No devices yet. Scan a QR code above.</p>
+  </section>
+</main>
+
+<script>/*__JSQR__*/</script>
+<script>/*__CORE__*/</script>
+<script>
+"use strict";
+/*__APP__*/
+</script>
+</body>
+</html>
