@@ -188,8 +188,8 @@ function renderInventory() {
   $("emptyNote").style.display = inventory.length ? "none" : "block";
   for (const rec of inventory) {
     const tr = document.createElement("tr");
-    const td = (html) => { const c = document.createElement("td"); c.innerHTML = html; return c; };
-    tr.appendChild(td(new Date(rec.ts).toLocaleString()));
+    const td = (html, label) => { const c = document.createElement("td"); c.innerHTML = html; if (label) c.dataset.label = label; return c; };
+    tr.appendChild(td(new Date(rec.ts).toLocaleString(), "Scanned"));
     const vtd = document.createElement("td");
     const vsel = document.createElement("select");
     const mk = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; vsel.appendChild(o); };
@@ -204,23 +204,25 @@ function renderInventory() {
       saveInventory();
     });
     vtd.appendChild(vsel);
+    vtd.dataset.label = "Manufacturer";
     tr.appendChild(vtd);
     const dtd = document.createElement("td");
     const dsel = document.createElement("select");
     rebuildDeviceCell(rec, dsel);
     dsel.addEventListener("change", () => { rec.device = dsel.selectedOptions[0] ? dsel.selectedOptions[0].textContent : ""; saveInventory(); });
     dtd.appendChild(dsel);
+    dtd.dataset.label = "Device";
     tr.appendChild(dtd);
-    tr.appendChild(td('<span class="mono codeval">' + esc(formatManualCode(rec.manual11)) + "</span>"));
-    tr.appendChild(td('<span class="mono">' + esc(rec.qr || "—") + "</span>"));
-    tr.appendChild(td(String(rec.discriminator)));
-    tr.appendChild(td('<span class="mono codeval">' + esc(String(rec.passcode)) + "</span>"));
-    tr.appendChild(td(rec.vendorId + " / " + rec.productId));
-    tr.appendChild(td(esc(rec.notes || "")));
+    tr.appendChild(td('<span class="mono codeval">' + esc(formatManualCode(rec.manual11)) + "</span>", "Manual code (11-digit)"));
+    tr.appendChild(td('<span class="mono">' + esc(rec.qr || "—") + "</span>", "QR payload"));
+    tr.appendChild(td(String(rec.discriminator), "Discriminator"));
+    tr.appendChild(td('<span class="mono codeval">' + esc(String(rec.passcode)) + "</span>", "Passcode"));
+    tr.appendChild(td(rec.vendorId + " / " + rec.productId, "VID / PID"));
+    tr.appendChild(td(esc(rec.notes || ""), "Notes"));
     const del = document.createElement("button");
     del.className = "danger"; del.textContent = "Delete";
     del.addEventListener("click", () => { inventory = inventory.filter((r) => r.id !== rec.id); saveInventory(); renderInventory(); });
-    const std = document.createElement("td"); std.appendChild(del);
+    const std = document.createElement("td"); std.appendChild(del); std.dataset.label = "Actions";
     tr.appendChild(std);
     tbody.appendChild(tr);
   }

@@ -11,6 +11,9 @@
     --danger: #ff6b6b; --ok: #4cd07d;
   }
   * { box-sizing: border-box; }
+  html, body { overflow-x: clip; }
+  img, video, canvas { max-width: 100%; }
+  .grid > *, .row > * { min-width: 0; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
   header { padding: 16px 20px; border-bottom: 1px solid var(--border); }
   header h1 { margin: 0 0 4px; font-size: 20px; }
@@ -48,7 +51,6 @@
   .pill { display: inline-block; background: var(--panel2); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
   input[type=range] { accent-color: var(--accent); }
   @media (max-width: 520px) {
-    html, body { overflow-x: clip; }
     header { padding: 12px 14px; }
     header h1 { font-size: 18px; }
     main { padding: 12px 12px 48px; }
@@ -57,9 +59,13 @@
     .row { flex-direction: column; align-items: stretch; }
     .row > * { width: 100%; flex: 1 1 auto; }
     button, .btn { width: 100%; }
-    table { font-size: 12px; }
-    th, td { padding: 6px 5px; }
     .field .v.big { font-size: 18px; }
+    #invTable thead { display: none; }
+    #invTable, #invTable tbody, #invTable tr, #invTable td { display: block; width: 100%; }
+    #invTable tr { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; padding: 4px 8px; }
+    #invTable td { border: 0; padding: 4px 2px; word-break: break-word; }
+    #invTable td::before { content: attr(data-label); display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    #invTable td:empty::before { content: none; }
   }
 </style>
 </head>
