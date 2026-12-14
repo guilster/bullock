@@ -46,6 +46,21 @@
   .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
   .note { font-size: 12px; color: var(--muted); }
   .pill { display: inline-block; background: var(--panel2); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
+  input[type=range] { accent-color: var(--accent); }
+  @media (max-width: 520px) {
+    html, body { overflow-x: clip; }
+    header { padding: 12px 14px; }
+    header h1 { font-size: 18px; }
+    main { padding: 12px 12px 48px; }
+    section { padding: 12px; }
+    .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    .row { flex-direction: column; align-items: stretch; }
+    .row > * { width: 100%; flex: 1 1 auto; }
+    button, .btn { width: 100%; }
+    table { font-size: 12px; }
+    th, td { padding: 6px 5px; }
+    .field .v.big { font-size: 18px; }
+  }
 </style>
 </head>
 <body>
@@ -63,6 +78,11 @@
       <label class="btn secondary" style="flex:0 0 auto;cursor:pointer">Scan image file<input type="file" id="fileInput" accept="image/*" hidden></label>
     </div>
     <video id="video" playsinline muted></video>
+    <div class="row" id="zoomRow" hidden style="margin-top:8px">
+      <span class="note" style="flex:0 0 auto; align-self:center">Zoom</span>
+      <input type="range" id="zoom" min="1" max="4" step="0.5" value="1" style="flex:1 1 auto">
+      <span class="note" id="zoomVal" style="flex:0 0 auto; align-self:center">1x</span>
+    </div>
     <div id="scanStatus"></div>
     <label for="manualInput">…or paste the QR text (MT:…) or an 11/21-digit manual pairing code</label>
     <div class="row">

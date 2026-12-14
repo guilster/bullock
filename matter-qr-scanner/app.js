@@ -302,20 +302,45 @@ $("btnStartCam").addEventListener("click", async () => {
     return;
   }
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false,
+    });
     const video = $("video");
     video.srcObject = stream;
     video.style.display = "block";
     await video.play();
+    const track = stream.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.focusMode && caps.focusMode.includes("continuous")) {
+      try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch {}
+    }
+    video.addEventListener("click", (e) => focusAt(video, track, caps, e.clientX, e.clientY));
+    $("zoomRow").hidden = false;
     scanning = true;
     $("btnStartCam").disabled = true;
     $("btnStopCam").disabled = false;
-    setStatus("Scanning… point the camera at a Matter QR code.", "ok");
+    setStatus("Scanning… tap the preview to focus, use zoom for small QR codes.", "ok");
     tick();
   } catch (e) {
     setStatus("Camera error: " + e.message, "err");
   }
 });
+
+async function focusAt(video, track, caps, clientX, clientY) {
+  if (!track || !track.applyConstraints) return;
+  const rect = video.getBoundingClientRect();
+  const x = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  const y = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+  const advanced = [];
+  if (caps.focusMode && caps.focusMode.includes("manual")) advanced.push({ focusMode: "manual" });
+  if (caps.pointOfInterest) advanced.push({ pointOfInterest: { x, y } });
+  if (advanced.length) {
+    try { await track.applyConstraints({ advanced }); } catch {}
+  }
+}
+
+$("zoom").addEventListener("input", () => { $("zoomVal").textContent = $("zoom").value + "x"; });
 $("btnStopCam").addEventListener("click", stopCamera);
 function stopCamera() {
   scanning = false;
@@ -323,6 +348,7 @@ function stopCamera() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
   $("video").style.display = "none";
+  $("zoomRow").hidden = true;
   $("btnStartCam").disabled = false;
   $("btnStopCam").disabled = true;
 }
@@ -332,13 +358,17 @@ function tick() {
   rafId = requestAnimationFrame(() => setTimeout(tick, 120));
   const video = $("video");
   if (video.readyState < 2) return;
-  const scale = Math.min(1, 640 / video.videoWidth);
-  const w = Math.max(1, Math.round(video.videoWidth * scale));
-  const h = Math.max(1, Math.round(video.videoHeight * scale));
+  const zoom = parseFloat($("zoom").value) || 1;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = vw / zoom, ch = vh / zoom;
+  const sx = (vw - cw) / 2, sy = (vh - ch) / 2;
+  const scale = Math.min(1, 1280 / cw);
+  const w = Math.max(1, Math.round(cw * scale));
+  const h = Math.max(1, Math.round(ch * scale));
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(video, 0, 0, w, h);
+  ctx.drawImage(video, sx, sy, cw, ch, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h);
   const res = jsQR(img.data, w, h);
   if (res && res.data) {
