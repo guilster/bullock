@@ -67,7 +67,8 @@ function setStatus(msg, cls) {
 
 function parseInput(text) {
   const t = text.trim().toUpperCase();
-  if (/^\d{11}$/.test(t) || /^\d{21}$/.test(t)) return parseManualCode(t);
+  const digitsOnly = t.replace(/[\s-]/g, "");
+  if (/^\d{11}$/.test(digitsOnly) || /^\d{21}$/.test(digitsOnly)) return parseManualCode(digitsOnly);
   const parts = t.split("*").map((s) => s.trim()).filter(Boolean);
   const payloads = parts.map((p) => decodeQrPayload(p));
   return payloads.map((p) => ({ payload: p, qr: t.includes("*") ? null : t, ...p }));
@@ -105,9 +106,9 @@ function showResult(rec) {
   const fields = [
     ["Manual pairing code (11-digit)", formatManualCode(manual11), "big codeval"],
     ["Manual pairing code (21-digit)", manual21 ? formatManualCode(manual21) : "—", "codeval"],
-    ["QR payload", rec.qr || "(entered as manual code)", ""],
+    ["QR payload", rec.qr || "(entered as manual code)", rec.qr ? "codeval" : ""],
     ["Discriminator", String(rec.discriminator) + (rec.manualOnly ? " (short, top 4 bits only)" : ""), ""],
-    ["Setup passcode", String(rec.passcode), "codeval"],
+    ["Setup passcode", String(rec.passcode) + (isValidPasscode(rec.passcode) ? "" : " (not a valid Matter passcode)"), "codeval"],
     ["Vendor ID", rec.vendorId ? rec.vendorId + " (0x" + rec.vendorId.toString(16).toUpperCase().padStart(4, "0") + ")" : "not present", ""],
     ["Product ID", rec.productId ? rec.productId + " (0x" + rec.productId.toString(16).toUpperCase().padStart(4, "0") + ")" : "not present", ""],
     ["Commissioning flow", (FLOW_NAMES[rec.flow] || rec.flow) + " (" + rec.flow + ")", ""],
@@ -149,12 +150,11 @@ function fillDeviceSelect(vid, pid, keepSelection) {
     const sorted = [...v.devices].sort((a, b) => a[1].localeCompare(b[1]));
     for (const [p, name] of sorted) mk(String(p), name + " (PID " + p + ")");
   }
-  const detected = vid && pid ? deviceName(vid, pid) : null;
-  if (detected) {
-    const entry = v.devices.find((e) => e[1] === detected);
-    if (entry) sel.value = String(entry[0]);
-  } else if (vid && pid) {
-    mk(String(pid), "Unknown " + VENDOR_NAMES[vid] + " device (PID " + pid + ")");
+  if (vid && pid) {
+    // Select by product ID: several products share a display name.
+    if (!deviceName(vid, pid)) {
+      mk(String(pid), "Unknown " + (VENDOR_NAMES[vid] ? VENDOR_NAMES[vid] + " " : "") + "device (PID " + pid + ")");
+    }
     sel.value = String(pid);
   }
 }
@@ -162,7 +162,7 @@ function fillDeviceSelect(vid, pid, keepSelection) {
 $("btnAdd").addEventListener("click", () => {
   if (!lastPayload) return;
   const vid = Number($("selVendor").value) || lastPayload.vendorId || 0;
-  const pid = Number($("selDevice").value) || lastPayload.productId || 0;
+  const devOpt = $("selDevice").selectedOptions[0];
   const record = {
     id: Date.now() + "-" + Math.random().toString(36).slice(2, 8),
     ts: new Date().toISOString(),
@@ -172,7 +172,9 @@ $("btnAdd").addEventListener("click", () => {
     version: lastPayload.version, vendorId: lastPayload.vendorId, productId: lastPayload.productId,
     flow: lastPayload.flow, caps: lastPayload.discoveryCaps,
     discriminator: lastPayload.discriminator, passcode: lastPayload.passcode,
-    manufacturer: VENDOR_NAMES[vid] || "", device: $("selDevice").selectedOptions[0] ? $("selDevice").selectedOptions[0].textContent : "",
+    manufacturer: VENDOR_NAMES[vid] || "",
+    device: devOpt && devOpt.value ? devOpt.textContent : "",
+    devicePid: devOpt && devOpt.value ? Number(devOpt.value) : 0,
     notes: $("inpNotes").value.trim(),
   };
   inventory.unshift(record);
@@ -209,12 +211,17 @@ function renderInventory() {
     const dtd = document.createElement("td");
     const dsel = document.createElement("select");
     rebuildDeviceCell(rec, dsel);
-    dsel.addEventListener("change", () => { rec.device = dsel.selectedOptions[0] ? dsel.selectedOptions[0].textContent : ""; saveInventory(); });
+    dsel.addEventListener("change", () => {
+      const o = dsel.selectedOptions[0];
+      rec.device = o && o.value ? o.textContent : "";
+      rec.devicePid = o && o.value && o.value !== "custom" ? Number(o.value) : 0;
+      saveInventory();
+    });
     dtd.appendChild(dsel);
     dtd.dataset.label = "Device";
     tr.appendChild(dtd);
     tr.appendChild(td('<span class="mono codeval">' + esc(formatManualCode(rec.manual11)) + "</span>", "Manual code (11-digit)"));
-    tr.appendChild(td('<span class="mono">' + esc(rec.qr || "—") + "</span>", "QR payload"));
+    tr.appendChild(td('<span class="mono' + (rec.qr ? " codeval" : "") + '">' + esc(rec.qr || "—") + "</span>", "QR payload"));
     tr.appendChild(td(String(rec.discriminator), "Discriminator"));
     tr.appendChild(td('<span class="mono codeval">' + esc(String(rec.passcode)) + "</span>", "Passcode"));
     tr.appendChild(td(rec.vendorId + " / " + rec.productId, "VID / PID"));
@@ -231,15 +238,19 @@ function renderInventory() {
 function rebuildDeviceCell(rec, dsel) {
   dsel.innerHTML = "";
   const mk = (value, label, selected) => { const o = document.createElement("option"); o.value = value; o.textContent = label; if (selected) o.selected = true; dsel.appendChild(o); };
-  mk("", "Unknown", !rec.device);
+  const device = rec.device === "Unknown / not detected" ? "" : (rec.device || "");
+  mk("", "Unknown", !device);
+  // Older records have no devicePid: recover it from the "(PID n)" label.
+  const m = /\(PID (\d+)\)$/.exec(device);
+  const pid = rec.devicePid || (m ? Number(m[1]) : 0);
   const vidKey = Object.keys(VENDORS).find((k) => VENDORS[k].name === rec.manufacturer);
   if (vidKey) {
     const v = VENDORS[vidKey];
     for (const [p, name] of [...v.devices].sort((a, b) => a[1].localeCompare(b[1]))) {
-      mk(String(p), name + " (PID " + p + ")", rec.device.startsWith(name + " (PID"));
+      mk(String(p), name + " (PID " + p + ")", device && p === pid);
     }
   }
-  if (rec.device && !dsel.querySelector("option[selected]")) mk("custom", rec.device, true);
+  if (device && !dsel.querySelector("option[selected]")) mk("custom", device, true);
 }
 
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -256,7 +267,7 @@ $("btnExport").addEventListener("click", () => {
   const lines = [header.join(",")];
   for (const r of inventory) {
     lines.push([
-      r.ts, r.manufacturer, r.device, r.manual11, r.manual21, r.qr, r.version, r.vendorId,
+      r.ts, r.manufacturer, r.device === "Unknown / not detected" ? "" : r.device, r.manual11, r.manual21, r.qr, r.version, r.vendorId,
       r.vendorId ? "0x" + r.vendorId.toString(16).toUpperCase().padStart(4, "0") : "",
       r.productId, r.productId ? "0x" + r.productId.toString(16).toUpperCase().padStart(4, "0") : "",
       r.flow, r.caps, r.discriminator, r.passcode, r.notes,
@@ -297,7 +308,7 @@ $("btnDecodeText").addEventListener("click", () => {
   }
 });
 
-let stream = null, scanning = false, rafId = null;
+let stream = null, scanning = false, rafId = null, scanCanvas = null, scanCtx = null;
 $("btnStartCam").addEventListener("click", async () => {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     setStatus("Camera API not available here. Use image upload or paste the QR text instead (camera needs a secure context: localhost or file://).", "err");
@@ -317,7 +328,7 @@ $("btnStartCam").addEventListener("click", async () => {
     if (caps.focusMode && caps.focusMode.includes("continuous")) {
       try { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch {}
     }
-    video.addEventListener("click", (e) => focusAt(video, track, caps, e.clientX, e.clientY));
+    video.onclick = (e) => focusAt(video, track, caps, e.clientX, e.clientY);
     $("zoomRow").hidden = false;
     scanning = true;
     $("btnStartCam").disabled = true;
@@ -334,9 +345,11 @@ async function focusAt(video, track, caps, clientX, clientY) {
   const rect = video.getBoundingClientRect();
   const x = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   const y = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
+  // Focus once on the tapped point. ("manual" mode would lock focus at its current distance.)
   const advanced = [];
-  if (caps.focusMode && caps.focusMode.includes("manual")) advanced.push({ focusMode: "manual" });
   if (caps.pointOfInterest) advanced.push({ pointOfInterest: { x, y } });
+  if (caps.focusMode && caps.focusMode.includes("single-shot")) advanced.push({ focusMode: "single-shot" });
+  else if (caps.focusMode && caps.focusMode.includes("continuous")) advanced.push({ focusMode: "continuous" });
   if (advanced.length) {
     try { await track.applyConstraints({ advanced }); } catch {}
   }
@@ -367,15 +380,21 @@ function tick() {
   const scale = Math.min(1, 1280 / cw);
   const w = Math.max(1, Math.round(cw * scale));
   const h = Math.max(1, Math.round(ch * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!scanCanvas) {
+    scanCanvas = document.createElement("canvas");
+    scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+  }
+  const canvas = scanCanvas, ctx = scanCtx;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   ctx.drawImage(video, sx, sy, cw, ch, 0, 0, w, h);
   const img = ctx.getImageData(0, 0, w, h);
   const res = jsQR(img.data, w, h);
   if (res && res.data) {
     const now = Date.now();
-    if (lastSeen.payload !== res.data || now - lastSeen.time > 3000) {
+    // Ignore the code already shown, so a code left in view doesn't wipe the notes
+    // and device choice being edited for it.
+    const alreadyShown = lastPayload && lastPayload.qr === res.data && !$("resultSection").hidden;
+    if (!alreadyShown && (lastSeen.payload !== res.data || now - lastSeen.time > 3000)) {
       lastSeen = { payload: res.data, time: now };
       try {
         const recs = parseInput(res.data);

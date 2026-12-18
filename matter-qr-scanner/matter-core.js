@@ -33,6 +33,9 @@ function base38DecodeToBytes(str) {
     for (let k = count - 1; k >= 0; k--) {
       value = value * 38 + BASE38_ALPHABET.indexOf(c[offset + k]);
     }
+    // 5 chars carry 3 bytes, 4 chars 2 bytes, 2 chars 1 byte; anything larger is corrupt
+    const max = count === 5 ? 0xffffff : count === 4 ? 0xffff : 0xff;
+    if (value > max) throw new Error("Invalid base38 data");
     return value;
   }
 }
@@ -134,9 +137,18 @@ function formatManualCode(code) {
 }
 
 const FLOW_NAMES = { 0: "Standard", 1: "User-intent", 2: "Custom" };
+// Matter spec "Discovery Capabilities Bitmask": bit 0 Soft-AP, 1 BLE, 2 on IP network,
+// 3 Wi-Fi Public Action Frame, 4 NFC.
 const CAP_NAMES = [
-  [0x01, "BLE"], [0x02, "On-network"], [0x04, "Wi-Fi PAF"], [0x08, "NFC"],
+  [0x01, "Soft-AP"], [0x02, "BLE"], [0x04, "On-network"], [0x08, "Wi-Fi PAF"], [0x10, "NFC"],
 ];
+
+// Passcodes the Matter spec forbids (trivial patterns) plus the 1..99999998 range rule.
+const INVALID_PASSCODES = [0, 11111111, 22222222, 33333333, 44444444, 55555555,
+  66666666, 77777777, 88888888, 99999999, 12345678, 87654321];
+function isValidPasscode(p) {
+  return p >= 1 && p <= 99999998 && INVALID_PASSCODES.indexOf(p) < 0;
+}
 
 function capsList(caps) {
   const out = [];
@@ -145,5 +157,5 @@ function capsList(caps) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { decodeQrPayload, manualCodeShort, manualCodeLong, verhoeffCheckDigit, capsList, formatManualCode, FLOW_NAMES, base38DecodeToBytes };
+  module.exports = { isValidPasscode, decodeQrPayload, manualCodeShort, manualCodeLong, verhoeffCheckDigit, capsList, formatManualCode, FLOW_NAMES, base38DecodeToBytes };
 }
