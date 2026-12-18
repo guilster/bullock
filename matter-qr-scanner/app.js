@@ -126,6 +126,7 @@ function showResult(rec) {
   fillVendorSelect(rec.vendorId);
   fillDeviceSelect(rec.vendorId, rec.productId);
   $("inpNotes").value = "";
+  $("inpName").value = "";
   $("resultSection").hidden = false;
   $("resultSection").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -175,8 +176,15 @@ $("btnAdd").addEventListener("click", () => {
     manufacturer: VENDOR_NAMES[vid] || "",
     device: devOpt && devOpt.value ? devOpt.textContent : "",
     devicePid: devOpt && devOpt.value ? Number(devOpt.value) : 0,
+    name: $("inpName").value.trim(),
     notes: $("inpNotes").value.trim(),
   };
+  const dup = findDuplicate(record);
+  if (dup && !confirm("This device is already in the inventory" + (dup.name ? " as \"" + dup.name + "\"" : "") +
+      " (added " + new Date(dup.ts).toLocaleString() + "). Add it again anyway?")) {
+    setStatus("Not added: already in the inventory.", "err");
+    return;
+  }
   inventory.unshift(record);
   saveInventory();
   renderInventory();
@@ -191,7 +199,13 @@ function renderInventory() {
   for (const rec of inventory) {
     const tr = document.createElement("tr");
     const td = (html, label) => { const c = document.createElement("td"); c.innerHTML = html; if (label) c.dataset.label = label; return c; };
-    tr.appendChild(td(new Date(rec.ts).toLocaleString(), "Scanned"));
+    tr.appendChild(td(esc(new Date(rec.ts).toLocaleString()), "Scanned"));
+    const ntd = document.createElement("td");
+    const nin = document.createElement("input");
+    nin.type = "text"; nin.value = rec.name || ""; nin.placeholder = "Name";
+    nin.addEventListener("change", () => { rec.name = nin.value.trim(); saveInventory(); });
+    ntd.appendChild(nin); ntd.dataset.label = "Name";
+    tr.appendChild(ntd);
     const vtd = document.createElement("td");
     const vsel = document.createElement("select");
     const mk = (value, label) => { const o = document.createElement("option"); o.value = value; o.textContent = label; vsel.appendChild(o); };
@@ -261,13 +275,13 @@ function csvCell(v) {
 }
 
 $("btnExport").addEventListener("click", () => {
-  const header = ["scanned_at", "manufacturer", "device", "manual_code_11", "manual_code_21", "qr_payload",
+  const header = ["scanned_at", "name", "manufacturer", "device", "manual_code_11", "manual_code_21", "qr_payload",
     "version", "vendor_id", "vendor_id_hex", "product_id", "product_id_hex", "commissioning_flow",
     "discovery_capabilities", "discriminator", "passcode", "notes"];
   const lines = [header.join(",")];
   for (const r of inventory) {
     lines.push([
-      r.ts, r.manufacturer, r.device === "Unknown / not detected" ? "" : r.device, r.manual11, r.manual21, r.qr, r.version, r.vendorId,
+      r.ts, r.name || "", r.manufacturer, r.device === "Unknown / not detected" ? "" : r.device, r.manual11, r.manual21, r.qr, r.version, r.vendorId,
       r.vendorId ? "0x" + r.vendorId.toString(16).toUpperCase().padStart(4, "0") : "",
       r.productId, r.productId ? "0x" + r.productId.toString(16).toUpperCase().padStart(4, "0") : "",
       r.flow, r.caps, r.discriminator, r.passcode, r.notes,
@@ -301,7 +315,8 @@ $("btnDecodeText").addEventListener("click", () => {
   if (!text.trim()) { setStatus("Enter a QR payload or manual code first.", "err"); return; }
   try {
     const recs = parseInput(text);
-    showResult({ ...recs[0], qr: recs[0].qr || $("manualInput").value.trim().toUpperCase() });
+    // A typed manual pairing code is not a QR payload, so don't store it as one.
+    showResult({ ...recs[0], qr: recs[0].manualOnly ? null : (recs[0].qr || text.trim().toUpperCase()) });
     setStatus(recs.length > 1 ? "Concatenated code: decoded first of " + recs.length + " payloads." : "Decoded.", "ok");
   } catch (e) {
     setStatus("Could not decode: " + e.message, "err");
@@ -398,8 +413,9 @@ function tick() {
       lastSeen = { payload: res.data, time: now };
       try {
         const recs = parseInput(res.data);
+        stopCamera();
         showResult({ ...recs[0], qr: res.data });
-        setStatus("QR code captured.", "ok");
+        setStatus("QR code captured. Camera stopped; press Start camera for the next device.", "ok");
       } catch (e) {
         setStatus("Found a QR code but it is not a Matter payload: " + e.message, "err");
       }
@@ -438,6 +454,80 @@ $("fileInput").addEventListener("change", (ev) => {
   };
   img.onerror = () => { URL.revokeObjectURL(url); setStatus("Could not load the image.", "err"); };
   img.src = url;
+});
+
+// Same device = same passcode and discriminator, and no conflicting vendor/product ID.
+function findDuplicate(rec) {
+  return inventory.find((r) => r.passcode === rec.passcode &&
+    (r.discriminator >> 8) === (rec.discriminator >> 8) &&
+    (!r.vendorId || !rec.vendorId || r.vendorId === rec.vendorId) &&
+    (!r.productId || !rec.productId || r.productId === rec.productId));
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = "", inQuotes = false;
+  text = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+}
+
+$("importInput").addEventListener("change", (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  file.text().then((text) => {
+    const rows = parseCsv(text);
+    if (!rows.length) throw new Error("the file is empty");
+    const head = rows[0].map((h) => h.trim().toLowerCase());
+    const col = (name) => head.indexOf(name);
+    if (col("passcode") < 0 || col("discriminator") < 0) throw new Error("not a CSV exported by this app (no passcode/discriminator columns)");
+    const get = (r, name) => (col(name) >= 0 && r[col(name)] != null ? r[col(name)].trim() : "");
+    const num = (v) => (v === "" || isNaN(Number(v)) ? 0 : Number(v));
+    let added = 0, skipped = 0, bad = 0;
+    for (const r of rows.slice(1)) {
+      const passcode = num(get(r, "passcode"));
+      const discriminator = num(get(r, "discriminator"));
+      if (!passcode || discriminator > 0xfff) { bad++; continue; }
+      const vendorId = num(get(r, "vendor_id")), productId = num(get(r, "product_id"));
+      const device = get(r, "device");
+      const m = /\(PID (\d+)\)$/.exec(device);
+      const rec = {
+        id: Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+        ts: get(r, "scanned_at") && !isNaN(Date.parse(get(r, "scanned_at"))) ? get(r, "scanned_at") : new Date().toISOString(),
+        qr: get(r, "qr_payload"),
+        manual11: manualCodeShort(discriminator, passcode),
+        manual21: vendorId ? manualCodeLong(discriminator, passcode, vendorId, productId) : "",
+        version: num(get(r, "version")), vendorId, productId,
+        flow: num(get(r, "commissioning_flow")), caps: num(get(r, "discovery_capabilities")),
+        discriminator, passcode,
+        manufacturer: get(r, "manufacturer") || VENDOR_NAMES[vendorId] || "",
+        device, devicePid: m ? Number(m[1]) : 0,
+        name: get(r, "name"), notes: get(r, "notes"),
+      };
+      if (findDuplicate(rec)) { skipped++; continue; }
+      inventory.push(rec);
+      added++;
+    }
+    inventory.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
+    saveInventory();
+    renderInventory();
+    setStatus("Imported " + added + " device(s)" + (skipped ? ", skipped " + skipped + " already present" : "") +
+      (bad ? ", ignored " + bad + " invalid row(s)" : "") + ".", added || skipped ? "ok" : "err");
+  }).catch((e) => setStatus("Could not import: " + e.message, "err"));
 });
 
 renderInventory();

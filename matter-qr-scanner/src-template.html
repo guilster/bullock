@@ -21,6 +21,9 @@
   main { max-width: 1100px; margin: 0 auto; padding: 16px 20px 60px; display: grid; gap: 16px; }
   section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
   h2 { margin: 0 0 12px; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .fieldcol { flex: 1 1 200px; }
+  .btn { display: inline-block; text-align: center; }
+  label.btn { margin: 0; line-height: normal; }
   button, .btn { background: var(--accent2); color: #fff; border: 0; border-radius: 7px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
   button:hover { background: var(--accent); }
   button.secondary { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
@@ -43,7 +46,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-  td select { padding: 5px 6px; font-size: 12px; }
+  td select, td input[type=text] { padding: 5px 6px; font-size: 12px; min-width: 120px; }
   .mono { font-family: ui-monospace, monospace; }
   .hidden-codes .codeval { filter: blur(6px); }
   .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
@@ -58,6 +61,7 @@
     .grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
     .row { flex-direction: column; align-items: stretch; }
     .row > * { width: 100%; flex: 1 1 auto; }
+    .row > .fieldcol { flex: 0 0 auto; }
     button, .btn { width: 100%; }
     .field .v.big { font-size: 18px; }
     #invTable thead { display: none; }
@@ -101,9 +105,10 @@
     <h2>2 · Decoded Matter code</h2>
     <div class="grid" id="resultGrid"></div>
     <div class="row" style="margin-top:12px">
-      <div style="flex:1 1 200px"><label for="selVendor">Manufacturer (auto-detected from Vendor ID; adjust if needed)</label><select id="selVendor"></select></div>
-      <div style="flex:1 1 200px"><label for="selDevice">Device (auto-detected from Product ID; adjust if needed)</label><select id="selDevice"></select></div>
-      <div style="flex:1 1 200px"><label for="inpNotes">Notes (optional)</label><input type="text" id="inpNotes" placeholder="e.g. living room"></div>
+      <div class="fieldcol"><label for="selVendor">Manufacturer (auto-detected from Vendor ID; adjust if needed)</label><select id="selVendor"></select></div>
+      <div class="fieldcol"><label for="selDevice">Device model (suggested from Product ID; list unverified)</label><select id="selDevice"></select></div>
+      <div class="fieldcol"><label for="inpName">Your name for this device (optional)</label><input type="text" id="inpName" placeholder="e.g. Hallway motion sensor"></div>
+      <div class="fieldcol"><label for="inpNotes">Notes (optional)</label><input type="text" id="inpNotes" placeholder="e.g. living room"></div>
       <button id="btnAdd" style="flex:0 0 auto; align-self: end; margin-top: 10px;">Add to inventory</button>
     </div>
   </section>
@@ -112,6 +117,7 @@
     <h2>3 · Inventory</h2>
     <div class="toolbar">
       <button id="btnExport">Export CSV</button>
+      <label class="btn secondary" style="cursor:pointer">Import CSV<input type="file" id="importInput" accept=".csv,text/csv" hidden></label>
       <button id="btnClear" class="danger">Clear all</button>
       <label class="note" style="margin:0"><input type="checkbox" id="chkMask"> Mask pairing codes</label>
       <span class="note" id="invCount"></span>
@@ -119,7 +125,7 @@
     <div style="overflow-x:auto">
     <table id="invTable">
       <thead><tr>
-        <th>Scanned</th><th>Manufacturer</th><th>Device</th><th>Manual code (11-digit)</th><th>QR payload</th><th>Disc</th><th>Passcode</th><th>VID / PID</th><th>Notes</th><th></th>
+        <th>Scanned</th><th>Name</th><th>Manufacturer</th><th>Device</th><th>Manual code (11-digit)</th><th>QR payload</th><th>Disc</th><th>Passcode</th><th>VID / PID</th><th>Notes</th><th></th>
       </tr></thead>
       <tbody></tbody>
     </table>
